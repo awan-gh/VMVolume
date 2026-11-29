@@ -198,6 +198,58 @@ pub fn promote_tray_icon() -> bool {
     }
 }
 
+// ---------- start Voicemeeter first ----------
+const VM_TASK: &str = "VMVolume Voicemeeter";
+
+fn startup_folder() -> PathBuf {
+    PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join(r"Microsoft\Windows\Start Menu\Programs\Startup")
+}
+
+/// Logon task for Voicemeeter: runs as the normal user (not elevated) the moment you sign in, with a
+/// higher task priority than the default, so it no longer waits for Explorer's delayed Startup folder.
+fn voicemeeter_task_xml(exe: &std::path::Path) -> String {
+    format!(r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{user}</UserId></LogonTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>{exe}</Command></Exec></Actions>
+</Task>"#, user = std::env::var("USERNAME").unwrap_or_default(), exe = exe.display())
+}
+
+/// On: create the Voicemeeter logon task and move Voicemeeter's Startup-folder shortcut aside (so it does
+/// not start twice). Off: delete the task and put the shortcut back.
+pub fn set_voicemeeter_first(on: bool, exe: Option<&std::path::Path>) -> std::result::Result<String, String> {
+    if is_dev_build() { return Err("not changed from a development build".into()); }
+    let backup = crate::settings::dir().join("startup-backup");
+    if on {
+        let exe = exe.ok_or("Voicemeeter is not installed")?;
+        let xml = std::env::temp_dir().join("vmvolume-voicemeeter-task.xml");
+        let utf16: Vec<u8> = std::iter::once(0xFEFFu16).chain(voicemeeter_task_xml(exe).encode_utf16()).flat_map(|c| c.to_le_bytes()).collect();
+        std::fs::write(&xml, utf16).map_err(|e| e.to_string())?;
+        let ok = std::process::Command::new("schtasks").raw_args(&format!("/Create /F /TN \"{VM_TASK}\" /XML \"{}\"", xml.display()))
+            .creation_flags_hidden().status().map(|s| s.success()).unwrap_or(false);
+        let _ = std::fs::remove_file(&xml);
+        if !ok { return Err("could not create the logon task".into()); }
+        let _ = std::fs::create_dir_all(&backup);
+        for e in std::fs::read_dir(startup_folder()).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            if name.contains("voicemeeter") && name.ends_with(".lnk") { let _ = std::fs::rename(e.path(), backup.join(e.file_name())); }
+        }
+        Ok(format!("Voicemeeter now starts first at sign-in ({})", exe.display()))
+    } else {
+        let _ = std::process::Command::new("schtasks").raw_args(&format!("/Delete /F /TN \"{VM_TASK}\"")).creation_flags_hidden().status();
+        for e in std::fs::read_dir(&backup).into_iter().flatten().flatten() {
+            let _ = std::fs::rename(e.path(), startup_folder().join(e.file_name()));
+        }
+        Ok("Voicemeeter starts from its own Startup shortcut again".into())
+    }
+}
+
 pub fn cpu_count() -> usize { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(64) }
 
 // ---------- start with Windows ----------

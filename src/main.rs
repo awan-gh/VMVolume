@@ -123,6 +123,15 @@ impl Vm {
 }
 impl Drop for Vm { fn drop(&mut self) { unsafe { (self.logout)(); } } }
 
+/// Voicemeeter executables, preferred first (Potato, Banana, Standard; 64-bit before 32-bit).
+const VM_EXES: [&str; 6] = ["voicemeeter8x64.exe", "voicemeeter8.exe", "voicemeeterpro_x64.exe", "voicemeeterpro.exe", "voicemeeter_x64.exe", "voicemeeter.exe"];
+
+/// The installed Voicemeeter to launch: the best edition present in its install folder.
+pub fn voicemeeter_exe() -> Option<PathBuf> {
+    let dir = voicemeeter_dir().unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)\VB\Voicemeeter"));
+    VM_EXES.iter().map(|e| dir.join(e)).find(|p| p.exists())
+}
+
 /// Install folder from Voicemeeter's uninstall entry.
 fn voicemeeter_dir() -> Option<PathBuf> {
     let mut buf = [0u16; 520];
@@ -335,12 +344,8 @@ impl App {
 
     /// Close Voicemeeter cleanly (it saves its settings on shutdown), then start it again as the normal user.
     fn restart_voicemeeter(&mut self) {
-        const EXES: [&str; 6] = ["voicemeeter8x64.exe", "voicemeeter8.exe", "voicemeeterpro_x64.exe", "voicemeeterpro.exe", "voicemeeter_x64.exe", "voicemeeter.exe"];
-        let running = sys::find_process(&EXES);
-        let path = running.as_ref().map(|(_, p)| p.clone()).or_else(|| {
-            let dir = voicemeeter_dir()?;
-            EXES.iter().map(|e| dir.join(e)).find(|p| p.exists())
-        });
+        let running = sys::find_process(&VM_EXES);
+        let path = running.as_ref().map(|(_, p)| p.clone()).or_else(voicemeeter_exe);
         let Some(path) = path else { log("restart Voicemeeter: not installed"); return };
         if let (Some(vm), true) = (&self.vm, running.is_some()) { vm.run("Command.Shutdown=1;"); }
         log(&format!("restarting Voicemeeter ({})", path.display()));

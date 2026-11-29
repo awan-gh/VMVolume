@@ -30,6 +30,8 @@ pub struct Settings {
     /// Also restart when that device disconnects (default: only when it comes back).
     pub engine_restart_on_disconnect: bool,
     pub start_with_windows: bool,
+    /// Launch Voicemeeter from its own logon task the moment you sign in, instead of the delayed Startup folder.
+    pub start_voicemeeter_first: bool,
     /// Start elevated at logon (scheduled task) so the audiodg tweaks can apply.
     pub start_as_admin: bool,
     pub auto_update: bool,
@@ -40,7 +42,7 @@ impl Default for Settings {
             gain_min: -60.0, gain_max: 12.0, limit_db_gain_to_0: true, linear_volume_scale: false, sync_mute: true, mute_targets: None,
             block_volume_spikes: true, targets: vec!["Bus[0]".into()], crackle_fix: true, audiodg_priority: 0, audiodg_affinity: 0,
             engine_restart_buses: vec![false; 5], engine_restart_strips: vec![false; 5], engine_restart_on_disconnect: false,
-            start_with_windows: true, start_as_admin: false, auto_update: true,
+            start_with_windows: true, start_voicemeeter_first: false, start_as_admin: false, auto_update: true,
         }
     }
 }

@@ -73,6 +73,7 @@ fn fill(w: &SettingsWindow, a: &App) {
     w.set_cores(bools((0..n).map(|i| s.audiodg_affinity >> i & 1 == 1).collect()));
     w.set_is_admin(sys::is_admin());
     w.set_start_with_windows(s.start_with_windows);
+    w.set_voicemeeter_first(s.start_voicemeeter_first);
     w.set_start_as_admin(s.start_as_admin);
     w.set_auto_update(s.auto_update);
     refresh(w, a);
@@ -112,12 +113,21 @@ fn read_back(w: &SettingsWindow, a: &mut App) {
     s.audiodg_priority = PRIORITY[w.get_priority().clamp(0, 4) as usize];
     s.audiodg_affinity = read_bools(w.get_cores()).iter().enumerate().filter(|(_, &on)| on).fold(0u64, |m, (i, _)| m | 1 << i);
     s.start_with_windows = w.get_start_with_windows();
+    s.start_voicemeeter_first = w.get_voicemeeter_first();
     s.start_as_admin = w.get_start_as_admin();
     s.auto_update = w.get_auto_update();
     if s == old { return; }
 
     if (s.start_with_windows, s.start_as_admin) != (old.start_with_windows, old.start_as_admin) {
         sys::apply_startup(s.start_with_windows, s.start_as_admin);
+    }
+    if s.start_voicemeeter_first != old.start_voicemeeter_first {
+        let msg = match sys::set_voicemeeter_first(s.start_voicemeeter_first, crate::voicemeeter_exe().as_deref()) {
+            Ok(m) => m,
+            Err(e) => { s.start_voicemeeter_first = old.start_voicemeeter_first; w.set_voicemeeter_first(old.start_voicemeeter_first); format!("Start Voicemeeter first: {e}") }
+        };
+        crate::log(&msg);
+        w.set_startup_status(msg.into());
     }
     let adg_changed = (s.crackle_fix, s.audiodg_priority, s.audiodg_affinity) != (old.crackle_fix, old.audiodg_priority, old.audiodg_affinity);
     s.save();

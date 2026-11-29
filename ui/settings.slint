@@ -91,6 +91,8 @@ export component SettingsWindow inherits Window {
     in property <string> audiodg-status;
     in property <bool> is-admin;
     in-out property <bool> start-with-windows;
+    in-out property <bool> voicemeeter-first;
+    in property <string> startup-status;
     in-out property <bool> start-as-admin;
     in-out property <bool> auto-update;
     in property <string> update-status;
@@ -186,6 +188,8 @@ export component SettingsWindow inherits Window {
             Card {
                 title: "Startup";
                 Row { label: "Start with Windows"; Switch { checked <=> root.start-with-windows; toggled => { root.changed(); } } }
+                Row { label: "Start Voicemeeter first"; hint: "Launches Voicemeeter the moment you sign in, before other startup apps, instead of from the Startup folder (its shortcut is moved aside while this is on). Windows cannot run it on the sign-in screen itself."; Switch { checked <=> root.voicemeeter-first; toggled => { root.changed(); } } }
+                if root.startup-status != "": Text { text: root.startup-status; font-size: 12px; color: Palette.foreground.with-alpha(0.7); wrap: word-wrap; }
                 Row { label: "Run as administrator"; hint: "Starts elevated at logon (scheduled task) so the audiodg settings apply. Asks for UAC once when changed."; Switch { enabled: root.start-with-windows; checked <=> root.start-as-admin; toggled => { root.changed(); } } }
             }
 
