@@ -4,6 +4,7 @@
 #![windows_subsystem = "windows"]
 
 mod devices;
+mod mic;
 mod settings;
 mod sys;
 mod ui;
@@ -35,6 +36,8 @@ const WM_REBIND: u32 = WM_APP + 3; // default playback device changed
 const WM_DEVEVENT: u32 = WM_APP + 4; // any audio device added/removed/state change
 const WM_SHOW_SETTINGS: u32 = WM_APP + 5; // sent by a second launch
 const WM_AUDIO_RESTARTED: u32 = WM_APP + 6; // Windows audio service came back: rebuild our audio hooks
+pub const WM_MIC: u32 = WM_APP + 7; // a locked microphone's volume changed
+const WM_MIC_REBIND: u32 = WM_APP + 8; // default recording device changed
 const TIMER_TICK: usize = 1;
 const ID_SETTINGS: usize = 10;
 const ID_QUIT: usize = 11;
@@ -50,12 +53,12 @@ static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 static VOL_SCALAR: AtomicU32 = AtomicU32::new(0);
 static VOL_MUTED: AtomicBool = AtomicBool::new(false);
 
-fn post(msg: u32) {
+pub fn post(msg: u32) {
     let h = HWND(MAIN_HWND.load(Ordering::Relaxed) as _);
     unsafe { let _ = PostMessageW(Some(h), msg, WPARAM(0), LPARAM(0)); }
 }
 
-/// Append a line to %APPDATA%\VMVolumemvolume.log (reset when it passes 256 KB).
+/// Append a line to %APPDATA%\VMVolume\vmvolume.log (reset when it passes 256 KB).
 pub fn log(msg: &str) {
     use std::io::Write;
     let p = settings::dir().join("vmvolume.log");
@@ -166,6 +169,7 @@ impl IMMNotificationClient_Impl for DevCb_Impl {
     fn OnDeviceRemoved(&self, id: &PCWSTR) -> Result<()> { dev_event(id, false); Ok(()) }
     fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _: &PCWSTR) -> Result<()> {
         if flow == eRender && role == eMultimedia { post(WM_REBIND); }
+        if flow == eCapture { post(WM_MIC_REBIND); }
         Ok(())
     }
     fn OnPropertyValueChanged(&self, _: &PCWSTR, _: &PROPERTYKEY) -> Result<()> { Ok(()) }
@@ -219,6 +223,8 @@ pub struct App {
     pub s: Settings,
     vm: Option<Vm>,
     audio: Audio,
+    mic: mic::MicLock,
+    pub mic_status: String,
     hwnd: HWND,
     volume: f32,
     muted: bool,
@@ -281,6 +287,7 @@ impl App {
         self.connected = now;
         // catch up on a volume message that was dropped while another handler ran
         self.on_volume(false);
+        self.enforce_mic(); // same for the microphone
         // audiodg restarts with the audio service: re-apply our tweaks to the new process
         if self.s.crackle_fix && (self.s.audiodg_priority != 0 || self.s.audiodg_affinity != 0) {
             let pid = sys::audiodg_pid();
@@ -326,6 +333,33 @@ impl App {
         }
         self.refresh_ui();
     }
+
+    /// (Re)attach the mic lock to the current default mic(s), or let go of them when it is off.
+    pub fn rebind_mic(&mut self) {
+        if !self.s.mic_lock {
+            self.mic.release();
+            self.mic_status = String::new();
+            self.refresh_ui();
+            return;
+        }
+        self.mic.bind(&self.audio.en);
+        let names: Vec<String> = self.mic.ids().iter().filter_map(|id| self.dev_names.get(&self.audio.en, id)).map(|(n, _)| n).collect();
+        self.mic_status = if names.is_empty() { "No microphone found".into() } else { format!("Locked: {}", names.join(", ")) };
+        self.enforce_mic();
+        self.refresh_ui();
+    }
+
+    fn enforce_mic(&mut self) {
+        if !self.s.mic_lock { return; }
+        let target = self.s.mic_lock_percent.clamp(1, 100);
+        for (id, was) in self.mic.enforce(target as f32 / 100.0) {
+            let name = self.dev_names.get(&self.audio.en, &id).map(|(n, _)| n).unwrap_or(id);
+            log(&format!("mic lock: {name} {}% -> {target}%", (was * 100.0).round()));
+        }
+    }
+
+    /// The target slider moved.
+    pub fn retarget_mic(&mut self) { self.mic.retarget(); self.enforce_mic(); }
 
     pub fn apply_audiodg(&mut self) {
         self.audiodg_pid = sys::audiodg_pid();
@@ -404,6 +438,7 @@ impl App {
     fn rebuild_audio(&mut self) {
         if let Ok(a) = Audio::new() { self.audio = a; }
         self.rebind();
+        self.rebind_mic();
     }
 
     /// Closing the settings window keeps the app running: say so the first time.
@@ -515,6 +550,8 @@ extern "system" fn wndproc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 LRESULT(0)
             }
             WM_REBIND => { with_app(|a| a.rebind()); LRESULT(0) }
+            WM_MIC => { with_app(|a| a.enforce_mic()); LRESULT(0) }
+            WM_MIC_REBIND => { with_app(|a| a.rebind_mic()); LRESULT(0) }
             WM_AUDIO_RESTARTED => { with_app(|a| a.rebuild_audio()); LRESULT(0) }
             WM_SHOW_SETTINGS => { let _ = slint::invoke_from_event_loop(ui::open); LRESULT(0) }
             WM_TIMER if w.0 == TIMER_TICK => { with_app(|a| a.tick()); LRESULT(0) }
@@ -585,12 +622,12 @@ fn main() -> Result<()> {
         VOL_SCALAR.store(volume.to_bits(), Ordering::Relaxed);
         VOL_MUTED.store(muted, Ordering::Relaxed);
         let app = App {
-            s, vm: Vm::load(), audio, hwnd: h, volume, muted, sent: None, connected: false, vm_name: "Voicemeeter",
+            s, vm: Vm::load(), audio, mic: mic::MicLock::new(), mic_status: String::new(), hwnd: h, volume, muted, sent: None, connected: false, vm_name: "Voicemeeter",
             last_dev_event: Instant::now(), dev_names: devices::Names::default(), engine_reason: String::new(), audiodg_pid: None, audiodg_status: "not changed".into(), update_status: String::new(),
             last_update_check: None, updating: false, started: Instant::now(), settings_win: None, close_hint_shown: false, tray_promoted: false, tray_added: false,
         };
         STATE.with(|st| *st.borrow_mut() = Some(app));
-        with_app(|a| { let en = a.audio.en.clone(); a.dev_names.prefill(&en); });
+        with_app(|a| { let en = a.audio.en.clone(); a.dev_names.prefill(&en); a.rebind_mic(); });
         with_app(|a| {
             a.tray_added = tray(h, NIM_ADD, "VMVolume");
             log(&format!("tray icon added at start: {}", a.tray_added));

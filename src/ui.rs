@@ -63,6 +63,8 @@ fn fill(w: &SettingsWindow, a: &App) {
     w.set_block_spikes(s.block_volume_spikes);
     w.set_strips(bools((0..8).map(|i| s.targets.contains(&format!("Strip[{i}]"))).collect()));
     w.set_buses(bools((0..8).map(|i| s.targets.contains(&format!("Bus[{i}]"))).collect()));
+    w.set_mic_lock(s.mic_lock);
+    w.set_mic_percent(s.mic_lock_percent as f32);
     w.set_crackle_fix(s.crackle_fix);
     w.set_engine_buses(bools((0..5).map(|i| s.engine_restart_buses.get(i).copied().unwrap_or(false)).collect()));
     w.set_engine_strips(bools((0..5).map(|i| s.engine_restart_strips.get(i).copied().unwrap_or(false)).collect()));
@@ -83,6 +85,7 @@ fn fill(w: &SettingsWindow, a: &App) {
 pub fn refresh(w: &SettingsWindow, a: &App) {
     w.set_status(a.status_line().into());
     w.set_curve_preview(curve_preview(&a.s).into());
+    w.set_mic_status(a.mic_status.clone().into());
     w.set_audiodg_status(a.audiodg_status.clone().into());
     w.set_update_status(a.update_status.clone().into());
 }
@@ -106,6 +109,8 @@ fn read_back(w: &SettingsWindow, a: &mut App) {
     s.targets = read_bools(w.get_strips()).iter().enumerate().filter(|(_, &on)| on).map(|(i, _)| format!("Strip[{i}]"))
         .chain(read_bools(w.get_buses()).iter().enumerate().filter(|(_, &on)| on).map(|(i, _)| format!("Bus[{i}]")))
         .collect();
+    s.mic_lock = w.get_mic_lock();
+    s.mic_lock_percent = w.get_mic_percent().round().clamp(1.0, 100.0) as u32;
     s.crackle_fix = w.get_crackle_fix();
     s.engine_restart_buses = read_bools(w.get_engine_buses());
     s.engine_restart_strips = read_bools(w.get_engine_strips());
@@ -132,6 +137,7 @@ fn read_back(w: &SettingsWindow, a: &mut App) {
     let adg_changed = (s.crackle_fix, s.audiodg_priority, s.audiodg_affinity) != (old.crackle_fix, old.audiodg_priority, old.audiodg_affinity);
     s.save();
     a.s = s;
+    if a.s.mic_lock != old.mic_lock { a.rebind_mic(); } else if a.s.mic_lock_percent != old.mic_lock_percent { a.retarget_mic(); }
     if s_crackle_turned_off(&old, &a.s) { a.reset_audiodg(); } else if adg_changed { a.apply_audiodg(); }
     a.sent = None; // targets or curve may have changed: push the current knob position again
     a.apply();

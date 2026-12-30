@@ -33,13 +33,14 @@ component DbSlider inherits HorizontalLayout {
     in-out property <float> value;
     in property <float> minimum;
     in property <float> maximum;
+    in property <string> unit: " dB";
     callback edited();
     spacing: 8px;
     Slider {
         width: 200px; minimum: root.minimum; maximum: root.maximum; value <=> root.value;
         changed(v) => { root.value = round(v); root.edited(); }
     }
-    Text { width: 56px; vertical-alignment: center; horizontal-alignment: right; text: round(root.value) + " dB"; }
+    Text { width: 56px; vertical-alignment: center; horizontal-alignment: right; text: round(root.value) + root.unit; }
 }
 
 /// Checkboxes laid out in a fixed grid (Slint has no wrapping layout).
@@ -81,6 +82,9 @@ export component SettingsWindow inherits Window {
     in-out property <[bool]> buses;
     in-out property <[bool]> mute-strips;
     in-out property <[bool]> mute-buses;
+    in-out property <bool> mic-lock;
+    in-out property <float> mic-percent;
+    in property <string> mic-status;
     in-out property <bool> crackle-fix;
     in-out property <[bool]> engine-buses;
     in-out property <[bool]> engine-strips;
@@ -165,6 +169,12 @@ export component SettingsWindow inherits Window {
                     ToggleGrid { labels: ["A1", "A2", "A3", "A4", "A5", "B1", "B2", "B3"]; values <=> root.mute-buses; edited => { root.changed(); } }
                 }
                 Row { label: "Block sudden 100% jumps"; hint: "Windows sometimes resets volume to 100% when a device connects; put it back"; Switch { checked <=> root.block-spikes; toggled => { root.changed(); } } }
+            }
+
+            Card {
+                title: "Microphone";
+                Row { label: "Lock microphone volume"; hint: "Puts the default Windows microphone straight back when an app changes its volume"; Switch { checked <=> root.mic-lock; toggled => { root.changed(); } } }
+                if root.mic-lock: Row { label: "Keep it at"; hint: root.mic-status; DbSlider { minimum: 1; maximum: 100; unit: "%"; value <=> root.mic-percent; edited => { root.changed(); } } }
             }
 
             Card {

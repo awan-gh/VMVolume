@@ -17,6 +17,9 @@ pub struct Settings {
     pub block_volume_spikes: bool,
     /// Voicemeeter targets, e.g. "Bus[0]", "Strip[3]".
     pub targets: Vec<String>,
+    /// Keep the default microphone at mic_lock_percent.
+    pub mic_lock: bool,
+    pub mic_lock_percent: u32,
     /// Master switch for the audiodg.exe tweaks below ("crackle fix").
     pub crackle_fix: bool,
     /// audiodg.exe priority class (Win32 value, e.g. 0x80 = High); 0 = leave alone.
@@ -40,7 +43,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             gain_min: -60.0, gain_max: 12.0, limit_db_gain_to_0: true, linear_volume_scale: false, sync_mute: true, mute_targets: None,
-            block_volume_spikes: true, targets: vec!["Bus[0]".into()], crackle_fix: true, audiodg_priority: 0, audiodg_affinity: 0,
+            block_volume_spikes: true, targets: vec!["Bus[0]".into()], mic_lock: false, mic_lock_percent: 100, crackle_fix: true, audiodg_priority: 0, audiodg_affinity: 0,
             engine_restart_buses: vec![false; 5], engine_restart_strips: vec![false; 5], engine_restart_on_disconnect: false,
             start_with_windows: true, start_voicemeeter_first: false, start_as_admin: false, auto_update: true,
         }

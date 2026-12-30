@@ -12,6 +12,8 @@ Voicemeeter strips and buses you pick. It is a small Rust rewrite of
 - **Same volume curve** as Voicemeeter Windows Volume (logarithmic by default, linear optional), with a 0 dB cap option.
 - **Imports your Voicemeeter Windows Volume settings** on first run.
 - **Sync mute**, and blocks the sudden jump to 100% Windows sometimes does when a device connects.
+- **Microphone volume lock**: keeps the default microphone at a set volume when apps try to change it
+  (idea and behaviour from [MicLockTray](https://github.com/dillacorn/MicLockTray)).
 - **audiodg.exe priority and CPU affinity** (needs administrator; can start elevated at logon via a scheduled task).
 - **Start with Windows** and **automatic updates** from GitHub Releases (the exe replaces itself).
 
